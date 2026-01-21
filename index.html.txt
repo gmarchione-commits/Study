@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Studio</title>
+
+<link rel="manifest" href="manifest.json">
+
+<style>
+:root{
+ --bg:#f5f5f7;
+ --card:#fff;
+ --text:#1d1d1f;
+ --sub:#86868b;
+ --accent:#007aff;
+}
+@media(prefers-color-scheme:dark){
+ :root{
+  --bg:#000;
+  --card:#1c1c1e;
+  --text:#fff;
+  --sub:#8e8e93;
+ }
+}
+body{
+ margin:0;padding:16px;
+ font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display",sans-serif;
+ background:var(--bg);color:var(--text);
+}
+h1{text-align:center;font-weight:600}
+section{
+ background:var(--card);
+ border-radius:18px;
+ padding:16px;
+ margin-bottom:18px;
+ box-shadow:0 6px 24px rgba(0,0,0,.06);
+}
+input,textarea,select,button{
+ width:100%;
+ padding:12px;
+ margin-top:8px;
+ border-radius:12px;
+ border:1px solid #d2d2d7;
+ background:transparent;
+ color:var(--text);
+}
+button{
+ background:var(--accent);
+ color:#fff;
+ border:none;
+ font-weight:600;
+}
+.small{color:var(--sub);font-size:13px}
+canvas{width:100%;margin-top:10px}
+</style>
+</head>
+
+<body>
+
+<h1>📘 Studio</h1>
+
+<section>
+<h3>📚 Materie</h3>
+<input id="subIn" placeholder="Materia">
+<button onclick="addSub()">Aggiungi</button>
+<select id="subSel"></select>
+</section>
+
+<section>
+<h3>✍️ Appunti</h3>
+<textarea id="notes" rows="6"></textarea>
+</section>
+
+<section>
+<h3>📝 Voti</h3>
+<input type="number" id="grade" placeholder="Voto">
+<input type="date" id="date">
+<button onclick="addGrade()">Aggiungi voto</button>
+<p class="small">Media materia: <span id="avgSub">–</span></p>
+<p class="small">Media generale: <span id="avgAll">–</span></p>
+<canvas id="gradeChart" height="180"></canvas>
+</section>
+
+<section>
+<h3>⏱ Studio</h3>
+<button onclick="start()">25 minuti</button>
+<p id="timer"></p>
+<p class="small">Totale: <span id="tot">0</span> min</p>
+<canvas id="timeChart" height="160"></canvas>
+</section>
+
+<section>
+<h3>🤖 AI Tutor</h3>
+<textarea id="aiInput" rows="3" placeholder="Scrivi l’argomento"></textarea>
+<button onclick="ai()">Aiutami a studiare</button>
+<p id="aiOut" class="small"></p>
+</section>
+
+<section>
+<h3>☁️ Backup iCloud</h3>
+<button onclick="backup()">Esporta backup</button>
+<input type="file" onchange="restore(this.files[0])">
+</section>
+
+<script>
+// PWA
+if ("serviceWorker" in navigator) {
+ navigator.serviceWorker.register("service-worker.js");
+}
+
+// DATI
+let subs=JSON.parse(localStorage.subs||"[]");
+let notesD=JSON.parse(localStorage.notes||"{}");
+let grades=JSON.parse(localStorage.grades||"{}");
+let time=+localStorage.time||0;
+let days=JSON.parse(localStorage.days||"{}");
+
+// MATERIE
+function addSub(){
+ if(!subIn.value)return;
+ subs.push(subIn.value);
+ grades[subIn.value]=[];
+ save(); subIn.value=""; render();
+}
+function render(){
+ subSel.innerHTML="";
+ subs.forEach(s=>subSel.innerHTML+=`<option>${s}</option>`);
+ notes.value=notesD[subSel.value]||"";
+ stats();
+}
+subSel.onchange=()=>notes.value=notesD[subSel.value]||"";
+notes.oninput=()=>{notesD[subSel.value]=notes.value;save();}
+
+// VOTI
+function addGrade(){
+ grades[subSel.value].push({v:+grade.value,d:date.value});
+ save(); grade.value=""; stats();
+}
+function avg(a){return a.length?(a.reduce((x,y)=>x+y.v,0)/a.length).toFixed(2):"–";}
+function stats(){
+ avgSub.textContent=avg(grades[subSel.value]||[]);
+ let all=[];Object.values(grades).forEach(a=>all=all.concat(a));
+ avgAll.textContent=avg(all);
+ drawGrades(); drawTime();
+}
+
+// GRAFICI APPLE-STYLE
+function grid(ctx,w,h){
+ ctx.strokeStyle="rgba(0,0,0,.05)";
+ for(let i=0;i<5;i++){
+  let y=i*h/4; ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(w,y);ctx.stroke();
+ }
+}
+function drawGrades(){
+ let c=gradeChart,ctx=c.getContext("2d");
+ ctx.clearRect(0,0,c.width,c.height); grid(ctx,c.width,c.height);
+ let d=grades[subSel.value]; if(d.length<2)return;
+ let max=Math.max(...d.map(x=>x.v)),min=Math.min(...d.map(x=>x.v));
+ ctx.beginPath();
+ d.forEach((p,i)=>{
+  let x=i*(c.width/(d.length-1));
+  let y=c.height-(p.v-min)/(max-min||1)*c.height;
+  i?ctx.lineTo(x,y):ctx.moveTo(x,y);
+ });
+ ctx.strokeStyle="#007aff";ctx.lineWidth=4;ctx.lineCap="round";ctx.stroke();
+}
+
+// TIMER
+let int;
+function start(){
+ let t=1500;clearInterval(int);
+ int=setInterval(()=>{
+  timer.textContent=Math.floor(t/60)+":"+String(t%60).padStart(2,"0");
+  t--; if(t<0){
+   clearInterval(int);
+   time+=25; tot.textContent=time;
+   let d=new Date().toDateString();
+   days[d]=(days[d]||0)+25;
+   save(); drawTime();
+  }
+ },1000);
+}
+function drawTime(){
+ let c=timeChart,ctx=c.getContext("2d");
+ ctx.clearRect(0,0,c.width,c.height); grid(ctx,c.width,c.height);
+ let ks=Object.keys(days); if(ks.length<2)return;
+ let vals=Object.values(days),max=Math.max(...vals);
+ ctx.beginPath();
+ ks.forEach((k,i)=>{
+  let x=i*(c.width/(ks.length-1));
+  let y=c.height-(days[k]/max)*c.height;
+  i?ctx.lineTo(x,y):ctx.moveTo(x,y);
+ });
+ ctx.strokeStyle="#34c759";ctx.lineWidth=4;ctx.stroke();
+}
+
+// AI VERA
+async function ai(){
+ aiOut.textContent="Sto pensando…";
+ const r=await fetch("https://api.openai.com/v1/chat/completions",{
+  method:"POST",
+  headers:{
+   "Content-Type":"application/json",
+   "Authorization":"Bearer LA_TUA_API_KEY"
+  },
+  body:JSON.stringify({
+   model:"gpt-4o-mini",
+   messages:[
+    {role:"system",content:"Sei un tutor di studio chiaro e pratico."},
+    {role:"user",content:aiInput.value}
+   ]
+  })
+ });
+ const d=await r.json();
+ aiOut.textContent=d.choices[0].message.content;
+}
+
+// BACKUP
+function backup(){
+ let data={subs,notesD,grades,time,days};
+ let a=document.createElement("a");
+ a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:"application/json"}));
+ a.download="studio-backup.json"; a.click();
+}
+function restore(f){
+ let r=new FileReader();
+ r.onload=()=>{
+  let d=JSON.parse(r.result);
+  subs=d.subs;notesD=d.notesD;grades=d.grades;
+  time=d.time;days=d.days;
+  save();location.reload();
+ };
+ r.readAsText(f);
+}
+function save(){
+ localStorage.subs=JSON.stringify(subs);
+ localStorage.notes=JSON.stringify(notesD);
+ localStorage.grades=JSON.stringify(grades);
+ localStorage.time=time;
+ localStorage.days=JSON.stringify(days);
+}
+render(); tot.textContent=time;
+</script>
+
+</body>
+</html>
